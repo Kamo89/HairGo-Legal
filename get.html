@@ -3,6 +3,53 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    // Runs first, before fonts or styles load, so iPhones reach the App Store at once.
+    window.HG = (function () {
+      // ── Settings ──────────────────────────────────────────────────────────
+      // App Store Connect → Analytics → Campaigns → provider token (the pt= number).
+      var APPLE_PROVIDER_TOKEN = "129714013";
+      // App Store Connect → Custom Product Pages → the page's ID. When set, links
+      // with ?role=stylist open that page (ppid=). Empty: the normal product page.
+      var APPLE_CPP_ID = "";
+      var APP_STORE_BASE = "https://apps.apple.com/app/hairgo/id6829202620";
+      var API = "https://us-central1-hairgo-d516b.cloudfunctions.net/earlyAccess";
+      // ──────────────────────────────────────────────────────────────────────
+      var params = new URLSearchParams(location.search);
+      var src = (params.get("src") || "direct").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32) || "direct";
+      var ua = navigator.userAgent || "";
+      var isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      var isAndroid = /Android/i.test(ua);
+      var platform = isIOS ? "ios" : isAndroid ? "android" : "other";
+      // ?role=stylist: a stylist ad. Anything else counts as no role.
+      var linkRole = params.get("role") === "client" || params.get("role") === "stylist" ? params.get("role") : null;
+      // Off the live site (a local preview) nothing is sent and nobody is redirected.
+      var live = /(^|\.)hairgohome\.co\.za$/.test(location.hostname);
+
+      var q = [];
+      if (APPLE_PROVIDER_TOKEN) q.push("pt=" + encodeURIComponent(APPLE_PROVIDER_TOKEN), "ct=" + encodeURIComponent(src), "mt=8");
+      if (APPLE_CPP_ID && linkRole === "stylist") q.push("ppid=" + encodeURIComponent(APPLE_CPP_ID));
+      var appStoreUrl = APP_STORE_BASE + (q.length ? "?" + q.join("&") : "");
+
+      // Fire and forget: sendBeacon survives the page leaving, nothing waits for it.
+      // text/plain keeps it a "simple" request: no CORS preflight.
+      function beacon(path, body) {
+        if (!live) return;
+        try {
+          var data = JSON.stringify(body);
+          if (navigator.sendBeacon && navigator.sendBeacon(API + path, new Blob([data], { type: "text/plain" }))) return;
+          fetch(API + path, { method: "POST", headers: { "Content-Type": "text/plain" }, body: data, keepalive: true }).catch(function () {});
+        } catch (e) {}
+      }
+
+      var redirect = isIOS && live && params.get("stay") !== "1";
+      beacon("/visit", { src: src, platform: platform, linkRole: linkRole, redirect: redirect });
+      if (isIOS) document.documentElement.className += " is-ios";
+      if (redirect) location.replace(appStoreUrl);
+
+      return { API: API, params: params, src: src, isIOS: isIOS, isAndroid: isAndroid, platform: platform, linkRole: linkRole, live: live, appStoreUrl: appStoreUrl, beacon: beacon };
+    })();
+  </script>
   <title>Get HairGo</title>
   <meta name="description" content="Download HairGo: book verified hair and beauty professionals who come to you. On iPhone now, Android early access." />
   <meta property="og:title" content="Get HairGo" />
@@ -16,7 +63,7 @@
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <style>
     :root {
       --bg: #F5F7F5;
@@ -114,6 +161,13 @@
     footer a:hover { color: var(--ink); }
 
     .preview-note { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); background: var(--ink); color: #fff; font-size: .8rem; padding: .45rem .8rem; border-radius: 999px; z-index: 5; white-space: nowrap; }
+    .ios-now { display: none; }
+    html.is-ios .ios-now { display: block; text-align: center; margin: 0 0 1.5rem; padding: 1.4rem 1rem; }
+    .ios-now p { margin: 0 0 1rem; }
+    .store-badge { display: inline-block; line-height: 0; border-radius: 9px; }
+    .store-badge img { display: block; height: 56px; width: auto; }
+    .ios-now .store-badge img { height: 64px; }
+    .store-badge:focus-visible { outline: 3px solid var(--forest); outline-offset: 3px; }
   </style>
 </head>
 <body>
@@ -122,6 +176,10 @@
   </header>
 
   <main class="wrap">
+    <section class="card ios-now" aria-label="Get HairGo on the App Store">
+      <p><strong>Opening the App Store…</strong><br />If nothing happens, tap the button.</p>
+      <a class="store-badge" href="https://apps.apple.com/app/hairgo/id6829202620"><img src="assets/app-store-badge.svg" alt="Download on the App Store" width="192" height="64" /></a>
+    </section>
     <section class="intro">
       <h1 id="headline">The salon <em>comes to you.</em></h1>
       <p class="lead" id="lead">Book verified hair and beauty professionals who come to your home. Chat, agree on a price, and pay by card in the app.</p>
@@ -133,7 +191,7 @@
         <span class="tag">Available now</span>
       </div>
       <p>Free on the App Store in South Africa.</p>
-      <a class="btn" id="ios-btn" href="https://apps.apple.com/app/hairgo/id6829202620"><span class="dot"></span>Download on the App Store</a>
+      <a class="store-badge" id="ios-btn" href="https://apps.apple.com/app/hairgo/id6829202620"><img src="assets/app-store-badge.svg" alt="Download on the App Store" width="168" height="56" /></a>
     </section>
 
     <section class="card" id="android-card" aria-labelledby="android-title">
@@ -204,27 +262,16 @@
     // Paste the Play Console "Join on Android" link here once Google approves
     // the Early access track. Until then Android visitors see the email form.
     const PLAY_JOIN_URL = "https://play.google.com/apps/testing/com.kamohelo.hairgo";
-    // App Store Connect → Analytics → Campaigns → your provider token (the pt= number).
-    // When set, iPhone links carry pt and ct=<src>, so App Store Connect shows downloads per ad.
-    const APPLE_PROVIDER_TOKEN = "129714013";
-    const APP_STORE_BASE = "https://apps.apple.com/app/hairgo/id6829202620";
-    const API = "https://us-central1-hairgo-d516b.cloudfunctions.net/earlyAccess";
+    // The App Store settings (provider token, custom product page) are at the top of the page.
     // ────────────────────────────────────────────────────────────────────────
 
-    const params = new URLSearchParams(location.search);
-    const src = (params.get("src") || "direct").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32) || "direct";
-    const ua = navigator.userAgent || "";
-    const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    const isAndroid = /Android/i.test(ua);
-    const platform = isIOS ? "ios" : isAndroid ? "android" : "other";
-    const APP_STORE_URL = APPLE_PROVIDER_TOKEN
-      ? `${APP_STORE_BASE}?pt=${encodeURIComponent(APPLE_PROVIDER_TOKEN)}&ct=${encodeURIComponent(src)}&mt=8`
-      : APP_STORE_BASE;
-    document.getElementById("ios-btn").href = APP_STORE_URL;
-    // ?role=stylist: a stylist ad. Anything else counts as no role.
-    const linkRole = ["client", "stylist"].includes(params.get("role")) ? params.get("role") : null;
-    // Off the live site (a local preview) nothing is sent and nobody is redirected.
-    const live = /(^|\.)hairgohome\.co\.za$/.test(location.hostname);
+    const { API, params, src, isIOS, isAndroid, platform, linkRole, live } = window.HG;
+
+    // Every App Store badge: campaign link, and count the tap.
+    document.querySelectorAll(".store-badge").forEach((a) => {
+      a.href = window.HG.appStoreUrl;
+      a.addEventListener("click", () => window.HG.beacon("/event", { src, event: "store_tap" }));
+    });
 
     if (!live) {
       const note = document.createElement("div");
@@ -238,16 +285,8 @@
       return fetch(API + path, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body), keepalive: true });
     }
 
-    // Count the visit, then send iPhones straight to the App Store.
-    if (live) {
-      const payload = JSON.stringify({ src, platform, linkRole });
-      const beaconed = navigator.sendBeacon && navigator.sendBeacon(API + "/visit", new Blob([payload], { type: "text/plain" }));
-      if (!beaconed) send("/visit", { src, platform, linkRole }).catch(() => {});
-    }
-    if (isIOS) {
-      document.getElementById("ios-card").classList.add("is-you");
-      if (live && params.get("stay") !== "1") setTimeout(() => location.replace(APP_STORE_URL), 150);
-    }
+    // The visit was counted (and iPhones redirected) by the script at the top.
+    if (isIOS) document.getElementById("ios-card").classList.add("is-you");
 
     // Stylist links: stylist intro and "Get clients" preselected.
     if (linkRole === "stylist") {
